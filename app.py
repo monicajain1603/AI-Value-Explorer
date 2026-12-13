@@ -1,4 +1,5 @@
 from pathlib import Path
+import textwrap
 
 import pandas as pd
 import plotly.express as px
@@ -14,10 +15,12 @@ st.set_page_config(
     layout="wide",
 )
 
-J_AND_J_RED = "#D71920"
-BLACK = "#111111"
-DARK_GREY = "#4A4A4A"
-MID_GREY = "#737373"
+NAVY = "#16324F"
+TEAL = "#0F766E"
+GREEN = "#2F855A"
+AMBER = "#B7791F"
+RED = "#C2413A"
+DARK_GREY = "#475569"
 LIGHT_GREY = "#F3F4F6"
 BORDER_GREY = "#D9D9D9"
 WHITE = "#FFFFFF"
@@ -34,11 +37,13 @@ st.markdown(
     }}
     .stApp {{
         background-color: {WHITE};
-        color: {BLACK};
+        color: {NAVY};
     }}
     .main .block-container {{
-        max-width: 1450px;
+        max-width: 1600px;
         padding-top: 0.75rem;
+        padding-left: 1rem;
+        padding-right: 1rem;
         padding-bottom: 2rem;
     }}
     [data-testid="stSidebar"] {{
@@ -46,18 +51,18 @@ st.markdown(
         border-right: 1px solid {BORDER_GREY};
     }}
     [data-testid="stSidebar"] * {{
-        color: {BLACK};
+        color: {NAVY};
     }}
     [data-testid="stSidebar"] label,
     [data-testid="stSidebar"] [data-testid="stWidgetLabel"] {{
-        color: {BLACK} !important;
+        color: {NAVY} !important;
         font-weight: 700 !important;
     }}
     [data-testid="stSidebar"] [data-baseweb="input"],
     [data-testid="stSidebar"] [data-baseweb="select"] {{
         background-color: {WHITE} !important;
         border-color: {BORDER_GREY} !important;
-        color: {BLACK} !important;
+        color: {NAVY} !important;
     }}
     [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
         color: {DARK_GREY} !important;
@@ -65,14 +70,14 @@ st.markdown(
     .enterprise-header {{
         background: {WHITE};
         border: 1px solid {BORDER_GREY};
-        border-top: 5px solid {J_AND_J_RED};
+        border-top: 5px solid {NAVY};
         border-radius: 12px;
-        box-shadow: 0 4px 14px rgba(17, 17, 17, 0.07);
+        box-shadow: 0 4px 14px rgba(22, 50, 79, 0.07);
         padding: 1rem 1.25rem;
         margin-bottom: 1rem;
     }}
     .enterprise-header h1 {{
-        color: {BLACK};
+        color: {NAVY};
         font-size: 2rem;
         line-height: 1.15;
         margin: 0;
@@ -86,7 +91,7 @@ st.markdown(
     }}
     .synthetic-badge {{
         display: inline-block;
-        background: {J_AND_J_RED};
+        background: {NAVY};
         color: {WHITE};
         border-radius: 999px;
         padding: 0.32rem 0.72rem;
@@ -98,20 +103,30 @@ st.markdown(
         background: {WHITE};
         border: 1px solid {BORDER_GREY};
         border-radius: 10px;
-        box-shadow: 0 3px 10px rgba(17, 17, 17, 0.06);
+        box-shadow: 0 3px 10px rgba(22, 50, 79, 0.06);
         min-height: 112px;
-        height: 112px;
+        height: auto;
         padding: 0.75rem 0.9rem;
-        overflow: hidden;
+        overflow: visible;
     }}
     [data-testid="stMetricLabel"] {{
         color: {DARK_GREY} !important;
         font-size: 0.78rem !important;
         font-weight: 700 !important;
         min-height: 2rem;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
+    }}
+    [data-testid="stMetricLabel"] * {{
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
     }}
     [data-testid="stMetricValue"] {{
-        color: {BLACK} !important;
+        color: {NAVY} !important;
         font-size: 1.55rem !important;
         font-weight: 760 !important;
     }}
@@ -123,18 +138,18 @@ st.markdown(
         font-weight: 700;
     }}
     [data-testid="stTabs"] button[aria-selected="true"] {{
-        color: {J_AND_J_RED};
-        border-bottom-color: {J_AND_J_RED};
+        color: {NAVY};
+        border-bottom-color: {NAVY};
     }}
     .section-title {{
-        color: {BLACK};
+        color: {NAVY};
         font-size: 1.15rem;
         font-weight: 760;
         margin: 0.75rem 0 0.55rem;
     }}
     .assumption-box {{
         background: {LIGHT_GREY};
-        border-left: 4px solid {J_AND_J_RED};
+        border-left: 4px solid {TEAL};
         border-radius: 8px;
         color: {DARK_GREY};
         padding: 0.65rem 0.8rem;
@@ -143,6 +158,19 @@ st.markdown(
     }}
     .sidebar-reset {{
         margin-top: 0.25rem;
+    }}
+    @media (max-width: 1100px) {{
+        .main .block-container {{
+            padding-left: 0.65rem;
+            padding-right: 0.65rem;
+        }}
+        [data-testid="stHorizontalBlock"] {{
+            flex-wrap: wrap !important;
+        }}
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{
+            flex: 1 1 100% !important;
+            min-width: min(100%, 480px) !important;
+        }}
     }}
     </style>
     """,
@@ -176,6 +204,20 @@ def safe_divide(numerator: float, denominator: float):
     return numerator / denominator
 
 
+def net_saved_minutes(
+    successful_executions: pd.DataFrame,
+    additional_review_percent: float = 0,
+) -> pd.Series:
+    adjusted_review = (
+        successful_executions["Human Review Time in Minutes"].fillna(0)
+        * (1 + additional_review_percent / 100)
+    )
+    return (
+        successful_executions["Estimated Manual Effort in Minutes"].fillna(0)
+        - adjusted_review
+    ).clip(lower=0)
+
+
 def format_count(value) -> str:
     return f"{value:,}" if value is not None else "N/A"
 
@@ -193,16 +235,20 @@ def format_currency(value, minimum_four_decimals: bool = False) -> str:
 
 
 def plot_layout(fig, title: str, height: int = 390):
+    wrapped_title = "<br>".join(textwrap.wrap(title, width=42))
+    fig.update_traces(cliponaxis=False, selector={"type": "bar"})
     fig.update_layout(
-        title={"text": title, "x": 0.02, "xanchor": "left"},
+        title={"text": wrapped_title, "x": 0.02, "xanchor": "left"},
         plot_bgcolor=WHITE,
         paper_bgcolor=WHITE,
-        font={"family": "Segoe UI, Arial", "color": BLACK, "size": 13},
-        title_font={"size": 18, "color": BLACK},
+        font={"family": "Segoe UI, Arial", "color": NAVY, "size": 13},
+        title_font={"size": 18, "color": NAVY},
         height=height,
-        margin={"l": 20, "r": 20, "t": 55, "b": 35},
-        hoverlabel={"bgcolor": WHITE, "font": {"color": BLACK}},
+        margin={"l": 35, "r": 85, "t": 82, "b": 60},
+        hoverlabel={"bgcolor": WHITE, "font": {"color": NAVY}},
     )
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
     return fig
 
 
@@ -359,7 +405,7 @@ execution_statuses = st.sidebar.multiselect(
 st.sidebar.button(
     "Reset All Filters",
     on_click=reset_filters,
-    use_container_width=True,
+    width="stretch",
     key="reset_all_filters",
 )
 
@@ -415,16 +461,7 @@ average_cost = (
     else None
 )
 
-net_minutes = (
-    (
-        successful["Estimated Manual Effort in Minutes"].fillna(0)
-        - successful["Human Review Time in Minutes"].fillna(0)
-    )
-    .clip(lower=0)
-    .sum()
-    if successful_count
-    else None
-)
+net_minutes = net_saved_minutes(successful).sum() if successful_count else None
 net_human_hours_saved = net_minutes / 60 if net_minutes is not None else None
 cost_per_success = (
     safe_divide(total_cost, successful_count)
@@ -434,47 +471,39 @@ cost_per_success = (
 
 
 def render_kpis():
-    row_one = st.columns(4)
-    row_two = st.columns(4)
-
-    with row_one[0]:
+    with st.grid(4, min_column_width=190, gap="small"):
         st.metric(
             "Unique users",
             format_count(unique_users),
             help="Count of distinct User ID values in the filtered dataset.",
         )
-    with row_one[1]:
         st.metric(
             "Total workflow executions",
             format_count(row_count),
             help="Number of filtered records, regardless of execution status.",
         )
-    with row_one[2]:
         st.metric(
             "Successful executions",
             format_count(successful_count),
             help="Number of filtered records where Execution Status is Successful.",
         )
-    with row_one[3]:
         st.metric(
             "Workflow success rate",
             format_percentage(success_rate),
             help="Successful executions divided by all filtered executions.",
         )
 
-    with row_two[0]:
+    with st.grid(4, min_column_width=190, gap="small"):
         st.metric(
             "Total AI execution cost",
             format_currency(total_cost),
             help="Sum of AI Execution Cost in USD across filtered executions.",
         )
-    with row_two[1]:
         st.metric(
             "Average cost per execution",
             format_currency(average_cost, minimum_four_decimals=True),
             help="Total AI execution cost divided by all filtered executions.",
         )
-    with row_two[2]:
         st.metric(
             "Estimated net human hours saved",
             (
@@ -487,7 +516,6 @@ def render_kpis():
                 "minus Human Review Time is clipped at zero, summed, and divided by 60."
             ),
         )
-    with row_two[3]:
         st.metric(
             "AI cost per successful execution",
             format_currency(cost_per_success, minimum_four_decimals=True),
@@ -495,11 +523,18 @@ def render_kpis():
         )
 
 
+def render_plotly_chart(fig, *, width="stretch", key: str):
+    alt = (fig.layout.title.text or "No data matches the selected filters").replace(
+        "<br>", " "
+    )
+    st.plotly_chart(fig, width=width, key=key, alt=alt)
+
+
 def render_empty_or_chart(fig, key: str):
     if row_count == 0:
-        st.plotly_chart(empty_chart(), width="stretch", key=key)
+        render_plotly_chart(empty_chart(), key=key)
     else:
-        st.plotly_chart(fig, width="stretch", key=key)
+        render_plotly_chart(fig, key=key)
 
 
 def build_monthly_chart():
@@ -518,7 +553,7 @@ def build_monthly_chart():
         y="Executions",
         markers=True,
     )
-    fig.update_traces(line_color=J_AND_J_RED, marker_color=J_AND_J_RED)
+    fig.update_traces(line_color=NAVY, marker_color=NAVY)
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(gridcolor=BORDER_GREY, rangemode="tozero")
     return plot_layout(fig, "Monthly Workflow Execution Trend")
@@ -538,7 +573,7 @@ def build_agent_chart():
         orientation="h",
         text="Executions",
     )
-    fig.update_traces(marker_color=J_AND_J_RED, textposition="outside")
+    fig.update_traces(marker_color=TEAL, textposition="outside")
     fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
     fig.update_yaxes(showgrid=False)
     return plot_layout(fig, "Workflow Executions by AI Agent")
@@ -558,9 +593,9 @@ def build_status_chart():
         hole=0.62,
         color="Execution Status",
         color_discrete_map={
-            "Successful": "#111111",
-            "Failed": J_AND_J_RED,
-            "Timed Out": "#737373",
+            "Successful": GREEN,
+            "Failed": RED,
+            "Timed Out": AMBER,
         },
     )
     fig.update_traces(
@@ -590,7 +625,7 @@ def build_department_cost_chart():
         text="Total Cost",
     )
     fig.update_traces(
-        marker_color=BLACK,
+        marker_color=TEAL,
         texttemplate="$%{text:.4f}",
         textposition="outside",
     )
@@ -614,8 +649,8 @@ with tab_overview:
     st.markdown(
         '<div class="assumption-box">'
         "<strong>Hours saved assumption:</strong> successful executions only; "
-        "estimated manual effort minus human review time, with negative row values "
-        "set to zero, then divided by 60."
+        "estimated manual effort minus human review time, clipped at zero per execution, "
+        "then divided by 60."
         "</div>",
         unsafe_allow_html=True,
     )
@@ -649,16 +684,16 @@ with tab_adoption:
                 orientation="h",
                 text="Executions",
             )
-            fig.update_traces(marker_color=DARK_GREY, textposition="outside")
+            fig.update_traces(marker_color=GREEN, textposition="outside")
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Executions by Therapeutic Area"),
                 width="stretch",
                 key="adoption_executions_by_therapeutic_area",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="adoption_executions_by_therapeutic_area",
@@ -681,16 +716,16 @@ with tab_adoption:
                 orientation="h",
                 text="Executions",
             )
-            fig.update_traces(marker_color=J_AND_J_RED, textposition="outside")
+            fig.update_traces(marker_color=NAVY, textposition="outside")
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Top 15 Users by Executions"),
                 width="stretch",
                 key="adoption_top_users",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="adoption_top_users",
@@ -706,17 +741,17 @@ with tab_performance:
                 filtered,
                 x="Execution Time in Seconds",
                 nbins=30,
-                color_discrete_sequence=[J_AND_J_RED],
+                color_discrete_sequence=[TEAL],
             )
             fig.update_xaxes(gridcolor=BORDER_GREY)
             fig.update_yaxes(gridcolor=BORDER_GREY)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Execution Time Distribution"),
                 width="stretch",
                 key="performance_execution_time_distribution",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="performance_execution_time_distribution",
@@ -732,7 +767,7 @@ with tab_performance:
                 .sort_values("User Satisfaction Rating", ascending=True)
             )
             if satisfaction.empty:
-                st.plotly_chart(
+                render_plotly_chart(
                     empty_chart("No satisfaction ratings available"),
                     width="stretch",
                     key="performance_satisfaction_by_agent",
@@ -746,7 +781,7 @@ with tab_performance:
                     text="User Satisfaction Rating",
                 )
                 fig.update_traces(
-                    marker_color=BLACK,
+                    marker_color=GREEN,
                     texttemplate="%{text:.1f}",
                     textposition="outside",
                 )
@@ -757,13 +792,13 @@ with tab_performance:
                     gridcolor=BORDER_GREY,
                 )
                 fig.update_yaxes(showgrid=False)
-                st.plotly_chart(
+                render_plotly_chart(
                     plot_layout(fig, "Average Satisfaction Rating by AI Agent"),
                     width="stretch",
                     key="performance_satisfaction_by_agent",
                 )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="performance_satisfaction_by_agent",
@@ -784,19 +819,19 @@ with tab_performance:
                 text="Execution Time in Seconds",
             )
             fig.update_traces(
-                marker_color=DARK_GREY,
+                marker_color=AMBER,
                 texttemplate="%{text:.1f}",
                 textposition="outside",
             )
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Average Execution Time by AI Agent"),
                 width="stretch",
                 key="performance_average_execution_time_by_agent",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="performance_average_execution_time_by_agent",
@@ -837,7 +872,7 @@ with tab_value:
             "Reset Assumptions",
             key="reset_scenario_assumptions",
             on_click=reset_scenario_assumptions,
-            use_container_width=True,
+            width="stretch",
         )
 
     assumption_row_one = st.columns(3)
@@ -903,7 +938,7 @@ with tab_value:
         '<div class="assumption-box">'
         "<strong>Model assumptions:</strong> adjusted review time increases existing "
         "human review time for successful executions. Net hours are estimated manual "
-        "effort minus adjusted review time. Gross productivity value is not the same "
+        "effort minus adjusted review time, clipped at zero per execution. Gross productivity value is not the same "
         "as cash savings; realized value applies the realization percentage and is "
         "still an estimate. Allocate platform costs consistently with the reporting "
         "period and the active department, therapeutic area, agent and status filters."
@@ -912,16 +947,9 @@ with tab_value:
     )
 
     if row_count:
-        adjusted_review_minutes = (
-            successful["Human Review Time in Minutes"].fillna(0)
-            * (1 + scenario_extra_review / 100)
-        )
-        scenario_net_hours = (
-            successful["Estimated Manual Effort in Minutes"].fillna(0)
-            .sub(adjusted_review_minutes)
-            .sum()
-            / 60
-        )
+        scenario_net_hours = net_saved_minutes(
+            successful, scenario_extra_review
+        ).sum() / 60
         scenario_gross_value = scenario_net_hours * scenario_hourly_cost
         scenario_realized_value = scenario_gross_value * scenario_realization / 100
         scenario_adjusted_ai_cost = total_cost * scenario_ai_cost_multiplier
@@ -955,45 +983,39 @@ with tab_value:
         scenario_roi = None
         scenario_break_even_hours = None
 
-    simulator_kpis_one = st.columns(4)
-    simulator_kpis_two = st.columns(3)
-    with simulator_kpis_one[0]:
+    with st.grid(4, min_column_width=190, gap="small"):
         st.metric(
             "Estimated net hours saved",
             f"{scenario_net_hours:,.1f}" if scenario_net_hours is not None else "N/A",
-            help="Successful executions only: sum of estimated manual effort minus review time increased by the selected review-effort assumption, divided by 60.",
+            help="Successful executions only: sum of estimated manual effort minus review time increased by the selected review-effort assumption, clipped at zero per execution, divided by 60.",
         )
-    with simulator_kpis_one[1]:
         st.metric(
             "Gross productivity opportunity",
             format_scenario_currency(scenario_gross_value),
             help="Estimated net hours saved multiplied by employee hourly cost, before applying productivity realization.",
         )
-    with simulator_kpis_one[2]:
         st.metric(
             "Realized productivity value",
             format_scenario_currency(scenario_realized_value),
             help="Gross productivity opportunity multiplied by the productivity realization percentage. This is not necessarily cash savings.",
         )
-    with simulator_kpis_one[3]:
         st.metric(
             "Total modeled cost",
             format_scenario_currency(scenario_total_modeled_cost),
             help="Filtered AI execution cost multiplied by its scenario factor, plus allocated platform operating cost.",
         )
-    with simulator_kpis_two[0]:
+
+    with st.grid(3, min_column_width=190, gap="small"):
         st.metric(
             "Net business value",
             format_scenario_currency(scenario_net_business_value),
             help="Realized productivity value minus total modeled cost. Negative values indicate modeled costs exceed realized productivity value.",
         )
-    with simulator_kpis_two[1]:
         st.metric(
             "Estimated ROI",
             f"{scenario_roi:,.1f}%" if scenario_roi is not None else "N/A",
             help="Net business value divided by total modeled cost, multiplied by 100. N/A when modeled cost is zero or data is unavailable.",
         )
-    with simulator_kpis_two[2]:
         st.metric(
             "Break-even hours",
             (
@@ -1036,10 +1058,11 @@ with tab_value:
                     ],
                     texttemplate="$%{y:,.2f}",
                     textposition="outside",
+                    cliponaxis=False,
                     connector={"line": {"color": BORDER_GREY}},
-                    increasing={"marker": {"color": J_AND_J_RED}},
-                    decreasing={"marker": {"color": MID_GREY}},
-                    totals={"marker": {"color": BLACK}},
+                    increasing={"marker": {"color": TEAL}},
+                    decreasing={"marker": {"color": AMBER}},
+                    totals={"marker": {"color": NAVY}},
                     hovertemplate="%{x}<br>$%{y:,.2f}<extra></extra>",
                 )
             )
@@ -1049,10 +1072,10 @@ with tab_value:
                 tickformat=",.2f",
                 gridcolor=BORDER_GREY,
                 zeroline=True,
-                zerolinecolor=BLACK,
+                zerolinecolor=NAVY,
             )
             waterfall.update_xaxes(tickangle=-18)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(
                     waterfall,
                     "Business Value Bridge",
@@ -1062,7 +1085,7 @@ with tab_value:
                 key="simulator_business_value_waterfall",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart("No execution data for the current filters"),
                 width="stretch",
                 key="simulator_business_value_waterfall",
@@ -1097,8 +1120,8 @@ with tab_value:
                     markers=True,
                 )
                 sensitivity_fig.update_traces(
-                    line_color=J_AND_J_RED,
-                    marker_color=J_AND_J_RED,
+                    line_color=TEAL,
+                    marker_color=TEAL,
                     hovertemplate="%{x}% realization<br>%{y:.1f}% ROI<extra></extra>",
                 )
                 sensitivity_fig.update_xaxes(
@@ -1112,9 +1135,9 @@ with tab_value:
                     ticksuffix="%",
                     gridcolor=BORDER_GREY,
                     zeroline=True,
-                    zerolinecolor=BLACK,
+                    zerolinecolor=NAVY,
                 )
-                st.plotly_chart(
+                render_plotly_chart(
                     plot_layout(
                         sensitivity_fig,
                         "ROI Sensitivity to Productivity Realization",
@@ -1124,13 +1147,13 @@ with tab_value:
                     key="simulator_roi_sensitivity",
                 )
             else:
-                st.plotly_chart(
+                render_plotly_chart(
                     empty_chart("ROI unavailable when total modeled cost is zero"),
                     width="stretch",
                     key="simulator_roi_sensitivity",
                 )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart("No execution data for the current filters"),
                 width="stretch",
                 key="simulator_roi_sensitivity",
@@ -1140,13 +1163,8 @@ with tab_value:
     with agent_value_column:
         if row_count and successful_count:
             agent_value_data = successful.copy()
-            agent_value_data["Adjusted Review Minutes"] = (
-                agent_value_data["Human Review Time in Minutes"].fillna(0)
-                * (1 + scenario_extra_review / 100)
-            )
-            agent_value_data["Net Saved Minutes"] = (
-                agent_value_data["Estimated Manual Effort in Minutes"].fillna(0)
-                - agent_value_data["Adjusted Review Minutes"]
+            agent_value_data["Net Saved Minutes"] = net_saved_minutes(
+                successful, scenario_extra_review
             )
             agent_productivity = (
                 agent_value_data.groupby("Agent Name", as_index=False)[
@@ -1175,7 +1193,7 @@ with tab_value:
                 text="Estimated Productivity Value",
             )
             agent_value_fig.update_traces(
-                marker_color=J_AND_J_RED,
+                marker_color=GREEN,
                 texttemplate="$%{text:,.2f}",
                 textposition="outside",
             )
@@ -1185,10 +1203,10 @@ with tab_value:
                 tickformat=",.2f",
                 gridcolor=BORDER_GREY,
                 zeroline=True,
-                zerolinecolor=BLACK,
+                zerolinecolor=NAVY,
             )
             agent_value_fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(
                     agent_value_fig,
                     "Productivity Value by AI Agent Before Shared Platform Costs",
@@ -1203,13 +1221,13 @@ with tab_value:
                 "platform operating costs, and are not cash savings."
             )
         elif row_count:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart("No successful executions for the current filters"),
                 width="stretch",
                 key="simulator_productivity_value_by_agent",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart("No execution data for the current filters"),
                 width="stretch",
                 key="simulator_productivity_value_by_agent",
@@ -1234,19 +1252,19 @@ with tab_value:
                 text="Total Cost",
             )
             fig.update_traces(
-                marker_color=J_AND_J_RED,
+                marker_color=NAVY,
                 texttemplate="$%{text:.4f}",
                 textposition="outside",
             )
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Total AI Execution Cost by AI Agent"),
                 width="stretch",
                 key="value_cost_by_agent",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="value_cost_by_agent",
@@ -1258,10 +1276,7 @@ with tab_value:
             savings = (
                 successful.assign(
                     **{
-                        "Net Saved Minutes": (
-                            successful["Estimated Manual Effort in Minutes"].fillna(0)
-                            - successful["Human Review Time in Minutes"].fillna(0)
-                        ).clip(lower=0)
+                        "Net Saved Minutes": net_saved_minutes(successful)
                     }
                 )
                 .groupby("Department", as_index=False)["Net Saved Minutes"]
@@ -1277,19 +1292,19 @@ with tab_value:
                 text="Net Saved Hours",
             )
             fig.update_traces(
-                marker_color=BLACK,
+                marker_color=GREEN,
                 texttemplate="%{text:.1f}",
                 textposition="outside",
             )
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
-            st.plotly_chart(
+            render_plotly_chart(
                 plot_layout(fig, "Estimated Net Human Hours Saved by Department"),
                 width="stretch",
                 key="value_hours_saved_by_department",
             )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart("No successful executions available"),
                 width="stretch",
                 key="value_hours_saved_by_department",
@@ -1299,7 +1314,7 @@ with tab_value:
         if row_count:
             cost_distribution = filtered["AI Execution Cost in USD"].dropna()
             if cost_distribution.empty:
-                st.plotly_chart(
+                render_plotly_chart(
                     empty_chart("No execution cost values available"),
                     width="stretch",
                     key="value_execution_cost_distribution",
@@ -1308,7 +1323,7 @@ with tab_value:
                 fig = px.histogram(
                     cost_distribution,
                     nbins=30,
-                    color_discrete_sequence=[DARK_GREY],
+                    color_discrete_sequence=[AMBER],
                 )
                 fig.update_xaxes(
                     title="Execution cost (USD)",
@@ -1316,13 +1331,13 @@ with tab_value:
                     tickformat="$,.4f",
                 )
                 fig.update_yaxes(title="Executions", gridcolor=BORDER_GREY)
-                st.plotly_chart(
+                render_plotly_chart(
                     plot_layout(fig, "AI Execution Cost Distribution"),
                     width="stretch",
                     key="value_execution_cost_distribution",
                 )
         else:
-            st.plotly_chart(
+            render_plotly_chart(
                 empty_chart(),
                 width="stretch",
                 key="value_execution_cost_distribution",
