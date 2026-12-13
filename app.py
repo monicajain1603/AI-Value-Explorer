@@ -15,12 +15,10 @@ st.set_page_config(
     layout="wide",
 )
 
-NAVY = "#16324F"
-TEAL = "#0F766E"
-GREEN = "#2F855A"
-AMBER = "#B7791F"
-RED = "#C2413A"
-DARK_GREY = "#475569"
+J_AND_J_RED = "#D71920"
+BLACK = "#111111"
+DARK_GREY = "#4A4A4A"
+MID_GREY = "#737373"
 LIGHT_GREY = "#F3F4F6"
 BORDER_GREY = "#D9D9D9"
 WHITE = "#FFFFFF"
@@ -37,7 +35,7 @@ st.markdown(
     }}
     .stApp {{
         background-color: {WHITE};
-        color: {NAVY};
+        color: {BLACK};
     }}
     .main .block-container {{
         max-width: 1600px;
@@ -51,18 +49,18 @@ st.markdown(
         border-right: 1px solid {BORDER_GREY};
     }}
     [data-testid="stSidebar"] * {{
-        color: {NAVY};
+        color: {BLACK};
     }}
     [data-testid="stSidebar"] label,
     [data-testid="stSidebar"] [data-testid="stWidgetLabel"] {{
-        color: {NAVY} !important;
+        color: {BLACK} !important;
         font-weight: 700 !important;
     }}
     [data-testid="stSidebar"] [data-baseweb="input"],
     [data-testid="stSidebar"] [data-baseweb="select"] {{
         background-color: {WHITE} !important;
         border-color: {BORDER_GREY} !important;
-        color: {NAVY} !important;
+        color: {BLACK} !important;
     }}
     [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
         color: {DARK_GREY} !important;
@@ -70,14 +68,14 @@ st.markdown(
     .enterprise-header {{
         background: {WHITE};
         border: 1px solid {BORDER_GREY};
-        border-top: 5px solid {NAVY};
+        border-top: 5px solid {J_AND_J_RED};
         border-radius: 12px;
-        box-shadow: 0 4px 14px rgba(22, 50, 79, 0.07);
+        box-shadow: 0 4px 14px rgba(17, 17, 17, 0.07);
         padding: 1rem 1.25rem;
         margin-bottom: 1rem;
     }}
     .enterprise-header h1 {{
-        color: {NAVY};
+        color: {BLACK};
         font-size: 2rem;
         line-height: 1.15;
         margin: 0;
@@ -91,7 +89,7 @@ st.markdown(
     }}
     .synthetic-badge {{
         display: inline-block;
-        background: {NAVY};
+        background: {J_AND_J_RED};
         color: {WHITE};
         border-radius: 999px;
         padding: 0.32rem 0.72rem;
@@ -103,7 +101,7 @@ st.markdown(
         background: {WHITE};
         border: 1px solid {BORDER_GREY};
         border-radius: 10px;
-        box-shadow: 0 3px 10px rgba(22, 50, 79, 0.06);
+        box-shadow: 0 3px 10px rgba(17, 17, 17, 0.06);
         min-height: 112px;
         height: auto;
         padding: 0.75rem 0.9rem;
@@ -126,7 +124,7 @@ st.markdown(
         overflow-wrap: anywhere;
     }}
     [data-testid="stMetricValue"] {{
-        color: {NAVY} !important;
+        color: {BLACK} !important;
         font-size: 1.55rem !important;
         font-weight: 760 !important;
     }}
@@ -138,18 +136,18 @@ st.markdown(
         font-weight: 700;
     }}
     [data-testid="stTabs"] button[aria-selected="true"] {{
-        color: {NAVY};
-        border-bottom-color: {NAVY};
+        color: {J_AND_J_RED};
+        border-bottom-color: {J_AND_J_RED};
     }}
     .section-title {{
-        color: {NAVY};
+        color: {BLACK};
         font-size: 1.15rem;
         font-weight: 760;
         margin: 0.75rem 0 0.55rem;
     }}
     .assumption-box {{
         background: {LIGHT_GREY};
-        border-left: 4px solid {TEAL};
+        border-left: 4px solid {J_AND_J_RED};
         border-radius: 8px;
         color: {DARK_GREY};
         padding: 0.65rem 0.8rem;
@@ -241,11 +239,11 @@ def plot_layout(fig, title: str, height: int = 390):
         title={"text": wrapped_title, "x": 0.02, "xanchor": "left"},
         plot_bgcolor=WHITE,
         paper_bgcolor=WHITE,
-        font={"family": "Segoe UI, Arial", "color": NAVY, "size": 13},
-        title_font={"size": 18, "color": NAVY},
+        font={"family": "Segoe UI, Arial", "color": BLACK, "size": 13},
+        title_font={"size": 18, "color": BLACK},
         height=height,
         margin={"l": 35, "r": 85, "t": 82, "b": 60},
-        hoverlabel={"bgcolor": WHITE, "font": {"color": NAVY}},
+        hoverlabel={"bgcolor": WHITE, "font": {"color": BLACK}},
     )
     fig.update_xaxes(automargin=True)
     fig.update_yaxes(automargin=True)
@@ -553,7 +551,7 @@ def build_monthly_chart():
         y="Executions",
         markers=True,
     )
-    fig.update_traces(line_color=NAVY, marker_color=NAVY)
+    fig.update_traces(line_color=J_AND_J_RED, marker_color=J_AND_J_RED)
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(gridcolor=BORDER_GREY, rangemode="tozero")
     return plot_layout(fig, "Monthly Workflow Execution Trend")
@@ -573,7 +571,7 @@ def build_agent_chart():
         orientation="h",
         text="Executions",
     )
-    fig.update_traces(marker_color=TEAL, textposition="outside")
+    fig.update_traces(marker_color=J_AND_J_RED, textposition="outside")
     fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
     fig.update_yaxes(showgrid=False)
     return plot_layout(fig, "Workflow Executions by AI Agent")
@@ -593,9 +591,9 @@ def build_status_chart():
         hole=0.62,
         color="Execution Status",
         color_discrete_map={
-            "Successful": GREEN,
-            "Failed": RED,
-            "Timed Out": AMBER,
+            "Successful": BLACK,
+            "Failed": J_AND_J_RED,
+            "Timed Out": MID_GREY,
         },
     )
     fig.update_traces(
@@ -625,7 +623,7 @@ def build_department_cost_chart():
         text="Total Cost",
     )
     fig.update_traces(
-        marker_color=TEAL,
+        marker_color=BLACK,
         texttemplate="$%{text:.4f}",
         textposition="outside",
     )
@@ -684,7 +682,7 @@ with tab_adoption:
                 orientation="h",
                 text="Executions",
             )
-            fig.update_traces(marker_color=GREEN, textposition="outside")
+            fig.update_traces(marker_color=DARK_GREY, textposition="outside")
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
             render_plotly_chart(
@@ -716,7 +714,7 @@ with tab_adoption:
                 orientation="h",
                 text="Executions",
             )
-            fig.update_traces(marker_color=NAVY, textposition="outside")
+            fig.update_traces(marker_color=J_AND_J_RED, textposition="outside")
             fig.update_xaxes(gridcolor=BORDER_GREY, rangemode="tozero")
             fig.update_yaxes(showgrid=False)
             render_plotly_chart(
@@ -741,7 +739,7 @@ with tab_performance:
                 filtered,
                 x="Execution Time in Seconds",
                 nbins=30,
-                color_discrete_sequence=[TEAL],
+                color_discrete_sequence=[J_AND_J_RED],
             )
             fig.update_xaxes(gridcolor=BORDER_GREY)
             fig.update_yaxes(gridcolor=BORDER_GREY)
@@ -781,7 +779,7 @@ with tab_performance:
                     text="User Satisfaction Rating",
                 )
                 fig.update_traces(
-                    marker_color=GREEN,
+                    marker_color=BLACK,
                     texttemplate="%{text:.1f}",
                     textposition="outside",
                 )
@@ -819,7 +817,7 @@ with tab_performance:
                 text="Execution Time in Seconds",
             )
             fig.update_traces(
-                marker_color=AMBER,
+                marker_color=DARK_GREY,
                 texttemplate="%{text:.1f}",
                 textposition="outside",
             )
@@ -1060,9 +1058,9 @@ with tab_value:
                     textposition="outside",
                     cliponaxis=False,
                     connector={"line": {"color": BORDER_GREY}},
-                    increasing={"marker": {"color": TEAL}},
-                    decreasing={"marker": {"color": AMBER}},
-                    totals={"marker": {"color": NAVY}},
+                    increasing={"marker": {"color": J_AND_J_RED}},
+                    decreasing={"marker": {"color": MID_GREY}},
+                    totals={"marker": {"color": BLACK}},
                     hovertemplate="%{x}<br>$%{y:,.2f}<extra></extra>",
                 )
             )
@@ -1072,7 +1070,7 @@ with tab_value:
                 tickformat=",.2f",
                 gridcolor=BORDER_GREY,
                 zeroline=True,
-                zerolinecolor=NAVY,
+                zerolinecolor=BLACK,
             )
             waterfall.update_xaxes(tickangle=-18)
             render_plotly_chart(
@@ -1120,8 +1118,8 @@ with tab_value:
                     markers=True,
                 )
                 sensitivity_fig.update_traces(
-                    line_color=TEAL,
-                    marker_color=TEAL,
+                    line_color=J_AND_J_RED,
+                    marker_color=J_AND_J_RED,
                     hovertemplate="%{x}% realization<br>%{y:.1f}% ROI<extra></extra>",
                 )
                 sensitivity_fig.update_xaxes(
@@ -1135,7 +1133,7 @@ with tab_value:
                     ticksuffix="%",
                     gridcolor=BORDER_GREY,
                     zeroline=True,
-                    zerolinecolor=NAVY,
+                    zerolinecolor=BLACK,
                 )
                 render_plotly_chart(
                     plot_layout(
@@ -1193,7 +1191,7 @@ with tab_value:
                 text="Estimated Productivity Value",
             )
             agent_value_fig.update_traces(
-                marker_color=GREEN,
+                marker_color=J_AND_J_RED,
                 texttemplate="$%{text:,.2f}",
                 textposition="outside",
             )
@@ -1203,7 +1201,7 @@ with tab_value:
                 tickformat=",.2f",
                 gridcolor=BORDER_GREY,
                 zeroline=True,
-                zerolinecolor=NAVY,
+                zerolinecolor=BLACK,
             )
             agent_value_fig.update_yaxes(showgrid=False)
             render_plotly_chart(
@@ -1252,7 +1250,7 @@ with tab_value:
                 text="Total Cost",
             )
             fig.update_traces(
-                marker_color=NAVY,
+                marker_color=J_AND_J_RED,
                 texttemplate="$%{text:.4f}",
                 textposition="outside",
             )
@@ -1292,7 +1290,7 @@ with tab_value:
                 text="Net Saved Hours",
             )
             fig.update_traces(
-                marker_color=GREEN,
+                marker_color=BLACK,
                 texttemplate="%{text:.1f}",
                 textposition="outside",
             )
@@ -1323,7 +1321,7 @@ with tab_value:
                 fig = px.histogram(
                     cost_distribution,
                     nbins=30,
-                    color_discrete_sequence=[AMBER],
+                    color_discrete_sequence=[DARK_GREY],
                 )
                 fig.update_xaxes(
                     title="Execution cost (USD)",
