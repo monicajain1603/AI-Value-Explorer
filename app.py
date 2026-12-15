@@ -6,6 +6,13 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from adoption_metrics import (
+    AdoptionData,
+    calculate_adoption_analytics,
+    load_adoption_data,
+)
+from retention_metrics import calculate_retention_analytics
+
 
 DATA_FILE = Path(__file__).resolve().parent / "usage_data.csv"
 
@@ -196,6 +203,30 @@ def load_data() -> pd.DataFrame:
     return df
 
 
+@st.cache_data
+def load_adoption_inputs(data_dir: str) -> AdoptionData:
+    return load_adoption_data(data_dir)
+
+
+@st.cache_data
+def load_retention_analytics(
+    users: pd.DataFrame,
+    executions: pd.DataFrame,
+    start_date,
+    end_date,
+    departments: tuple[str, ...],
+    therapeutic_areas: tuple[str, ...],
+):
+    return calculate_retention_analytics(
+        users,
+        executions,
+        start_date,
+        end_date,
+        departments=list(departments) or None,
+        therapeutic_areas=list(therapeutic_areas) or None,
+    )
+
+
 def safe_divide(numerator: float, denominator: float):
     if denominator is None or denominator == 0:
         return None
@@ -274,8 +305,9 @@ def empty_chart(message: str = "No data matches the current filters"):
 
 try:
     df = load_data()
+    adoption_data = load_adoption_inputs(str(DATA_FILE.parent))
 except FileNotFoundError:
-    st.error("usage_data.csv was not found beside app.py.")
+    st.error("A required CSV data file was not found beside app.py.")
     st.stop()
 except Exception as exc:
     st.error(f"The dataset could not be loaded: {exc}")
@@ -441,6 +473,26 @@ row_count = len(filtered)
 unique_users = filtered["User ID"].nunique() if row_count else None
 successful = filtered[filtered["Execution Status"].eq("Successful")]
 successful_count = len(successful)
+
+if isinstance(date_range, tuple) and date_range:
+    retention_start = date_range[0]
+    retention_end = date_range[-1]
+else:
+    retention_start = minimum_date
+    retention_end = maximum_date
+
+try:
+    retention_analysis = load_retention_analytics(
+        adoption_data.users,
+        adoption_data.executions,
+        retention_start,
+        retention_end,
+        tuple(departments),
+        tuple(therapeutic_areas),
+    )
+except Exception as exc:
+    st.error(f"Retention analytics could not be calculated: {exc}")
+    st.stop()
 
 success_rate = (
     safe_divide(successful_count * 100, row_count)
@@ -632,13 +684,542 @@ def build_department_cost_chart():
     return plot_layout(fig, "Total AI Execution Cost by Department")
 
 
-tab_overview, tab_adoption, tab_performance, tab_value = st.tabs(
+def render_retention_dashboard(retention):
+    metadata = retention["metadata"]
+    summary = retention["summary"]
+    reference_label = metadata["reference_month_label"] or "Not available"
+    st.markdown(
+        f'<div class="section-title">Monthly retention reference: {reference_label}</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        f"Selected reporting period: {metadata['selected_start']:%b %d, %Y} to "
+        f"{metadata['selected_end']:%b %d, %Y}. The reference month is the latest "
+        "complete calendar month fully contained in that range."
+    )
+    st.caption(
+        "Active users are distinct users with at least one workflow attempt. Retention "
+        "uses all agents and execution statuses; department and therapeutic-area "
+        "filters select users from the user master and do not change global acquisition "
+        "dates. Successful completion is a workflow outcome, not proof of realized "
+        "productivity or business value."
+    )
+
+    median_days = summary["median_days_to_first_success"]
+    retention_kpis = [
+        (
+            "Monthly active workflow users",
+            format_count(summary["monthly_active_workflow_users"]),
+            "Distinct users with at least one attempted workflow in the reference month.",
+        ),
+        (
+            "New users",
+            format_count(summary["new_users"]),
+            "Users whose first observed workflow month is the reference month.",
+        ),
+        (
+            "Returning users",
+            format_count(summary["returning_users"]),
+            "Retained users plus reactivated users in the reference month.",
+        ),
+        (
+            "Retained users",
+            format_count(summary["retained_users"]),
+            "Users active in both the reference month and the preceding calendar month.",
+        ),
+        (
+            "Newly inactive users",
+            format_count(summary["newly_inactive_users"]),
+            "Users active in the preceding month but not the reference month.",
+        ),
+        (
+            "Reactivated users",
+            format_count(summary["reactivated_users"]),
+            "Users active in the reference month, absent in the previous month, and active before it.",
+        ),
+        (
+            "Monthly retention rate",
+            format_percentage(summary["monthly_retention_rate"]),
+            "Retained users divided by previous-month active users; N/A for incomplete comparisons or zero denominators.",
+        ),
+        (
+            "Monthly inactivity rate",
+            format_percentage(summary["monthly_inactivity_rate"]),
+            "Newly inactive users divided by previous-month active users; N/A for incomplete comparisons or zero denominators.",
+        ),
+        (
+            "Repeat usage rate",
+            format_percentage(summary["repeat_usage_rate"]),
+            f"{summary['repeat_users']:,} of {summary['period_active_users']:,} users active on at least two distinct days in the selected reporting period.",
+        ),
+        (
+            "Median registration-to-success time",
+            f"{median_days:,.1f} days" if median_days is not None else "N/A",
+            f"Median across {summary['users_with_first_success']:,} users with a successful workflow by the reference month end.",
+        ),
+    ]
+    with st.grid(5, min_column_width=190, gap="small"):
+        for label, value, help_text in retention_kpis:
+            st.metric(label, value, help=help_text)
+
+    if metadata["comparison_complete"]:
+        st.caption(
+            "Reference and prior months are fully observed. Retention and inactivity "
+            "rates use the same previous-month active-user denominator."
+        )
+    elif metadata["reference_month"] is not None:
+        st.warning(
+            "The reference month is complete, but the prior comparison month is "
+            "incomplete. User counts are shown; monthly rates are N/A."
+        )
+    else:
+        st.warning(
+            "No fully observed calendar month falls within the selected reporting "
+            "period. Monthly reference KPIs are N/A."
+        )
+
+    st.markdown(
+        '<div class="section-title">Monthly user movement</div>',
+        unsafe_allow_html=True,
+    )
+    monthly = retention["monthly_metrics"]
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        if not monthly.empty:
+            movement = monthly.copy()
+            movement["Month Display"] = movement.apply(
+                lambda row: row["Month Label"]
+                if row["Month Complete"]
+                else f"{row['Month Label']} *",
+                axis=1,
+            )
+            movement_long = movement.melt(
+                id_vars=["Month Display", "Month Complete"],
+                value_vars=["New Users", "Retained Users", "Reactivated Users"],
+                var_name="User Movement",
+                value_name="Users",
+            )
+            movement_fig = px.bar(
+                movement_long,
+                x="Month Display",
+                y="Users",
+                color="User Movement",
+                barmode="stack",
+                color_discrete_map={
+                    "New Users": J_AND_J_RED,
+                    "Retained Users": DARK_GREY,
+                    "Reactivated Users": BLACK,
+                },
+                hover_data={"Month Complete": True, "Users": True},
+            )
+            movement_fig.update_yaxes(
+                title="Distinct workflow users", rangemode="tozero"
+            )
+            movement_fig.update_layout(
+                legend={"orientation": "h", "y": -0.22}
+            )
+            render_plotly_chart(
+                plot_layout(
+                    movement_fig,
+                    "New, retained, and reactivated workflow users",
+                ),
+                key="retention_monthly_user_movements",
+            )
+        else:
+            render_plotly_chart(
+                empty_chart("No monthly user activity is available"),
+                key="retention_monthly_user_movements",
+            )
+
+    with chart_right:
+        complete_comparisons = monthly[
+            monthly["Monthly Retention Rate (%)"].notna()
+        ].copy()
+        if not complete_comparisons.empty:
+            trend_fig = go.Figure()
+            trend_fig.add_scatter(
+                name="Retention rate",
+                x=complete_comparisons["Month Label"],
+                y=complete_comparisons["Monthly Retention Rate (%)"],
+                mode="lines+markers",
+                line={"color": J_AND_J_RED},
+            )
+            trend_fig.add_scatter(
+                name="Inactivity rate",
+                x=complete_comparisons["Month Label"],
+                y=complete_comparisons["Monthly Inactivity Rate (%)"],
+                mode="lines+markers",
+                line={"color": BLACK},
+            )
+            trend_fig.update_yaxes(
+                title="Rate", range=[0, 100], ticksuffix="%", gridcolor=BORDER_GREY
+            )
+            trend_fig.update_layout(
+                legend={"orientation": "h", "y": -0.22}
+            )
+            render_plotly_chart(
+                plot_layout(trend_fig, "Monthly retention and inactivity rates"),
+                key="retention_rate_trends",
+            )
+        else:
+            render_plotly_chart(
+                empty_chart("No complete month-to-month comparison is available"),
+                key="retention_rate_trends",
+            )
+
+    st.caption(
+        "* Partial month or selected-period boundary. Its counts reflect observed "
+        "activity only and are not finalized month-over-month rates."
+    )
+
+    st.markdown(
+        '<div class="section-title">Acquisition cohort retention</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        metadata["cohort_assignment_note"]
+        + " "
+        + metadata["observation_limitation"]
+        + " Cohort history includes activity before the selected period start and "
+        "continues only through the selected end date."
+    )
+    if metadata["first_observation_month_partial"]:
+        st.caption(
+            f"The earliest observed cohort month ({metadata['first_observation_month']}) "
+            "is partial; users whose first-ever activity predates the source data may "
+            "appear in a later cohort."
+        )
+    cohort_sizes = retention["cohort_sizes"]
+    cohort_matrix = retention["cohort_matrix"]
+    heatmap_fig = None
+    if not cohort_matrix.empty:
+        cohort_labels = cohort_sizes["Cohort Label"].tolist()
+        offsets = sorted(cohort_matrix["Month Offset"].unique())
+        month_labels = [f"Month {offset}" for offset in offsets]
+        retention_values = cohort_matrix.pivot(
+            index="Cohort Label",
+            columns="Month Offset",
+            values="Retention Rate (%)",
+        ).reindex(index=cohort_labels, columns=offsets)
+        status_values = cohort_matrix.pivot(
+            index="Cohort Label",
+            columns="Month Offset",
+            values="Cell Status",
+        ).reindex(index=cohort_labels, columns=offsets)
+        retained_values = cohort_matrix.pivot(
+            index="Cohort Label",
+            columns="Month Offset",
+            values="Retained Users",
+        ).reindex(index=cohort_labels, columns=offsets)
+        size_values = cohort_matrix.pivot(
+            index="Cohort Label",
+            columns="Month Offset",
+            values="Cohort Size",
+        ).reindex(index=cohort_labels, columns=offsets)
+        z_values = retention_values.to_numpy(dtype=float, na_value=float("nan"))
+        cell_text = []
+        customdata = []
+        incomplete_x, incomplete_y, future_x, future_y = [], [], [], []
+        for row_index, cohort_label in enumerate(cohort_labels):
+            text_row = []
+            custom_row = []
+            for col_index, offset in enumerate(offsets):
+                status = status_values.iloc[row_index, col_index]
+                rate = retention_values.iloc[row_index, col_index]
+                retained_count = retained_values.iloc[row_index, col_index]
+                size = size_values.iloc[row_index, col_index]
+                if status == "incomplete":
+                    incomplete_x.append(month_labels[col_index])
+                    incomplete_y.append(cohort_label)
+                    text_row.append("")
+                elif status == "future":
+                    future_x.append(month_labels[col_index])
+                    future_y.append(cohort_label)
+                    text_row.append("")
+                else:
+                    text_row.append(f"{rate:.1f}%" if pd.notna(rate) else "N/A")
+                custom_row.append(
+                    [
+                        retained_count if pd.notna(retained_count) else "N/A",
+                        int(size) if pd.notna(size) else "N/A",
+                        f"{rate:.1f}%" if pd.notna(rate) else "N/A",
+                        status,
+                    ]
+                )
+            cell_text.append(text_row)
+            customdata.append(custom_row)
+
+        heatmap_fig = go.Figure(
+            go.Heatmap(
+                x=month_labels,
+                y=cohort_labels,
+                z=z_values,
+                text=cell_text,
+                texttemplate="%{text}",
+                customdata=customdata,
+                colorscale=[[0, WHITE], [1, J_AND_J_RED]],
+                zmin=0,
+                zmax=100,
+                colorbar={"title": "Retention", "ticksuffix": "%"},
+                hovertemplate=(
+                    "<b>%{y}</b><br>%{x}<br>Retained users: %{customdata[0]}"
+                    "<br>Cohort size: %{customdata[1]}"
+                    "<br>Retention: %{customdata[2]}"
+                    "<br>Cell: %{customdata[3]}<extra></extra>"
+                ),
+            )
+        )
+        if incomplete_x:
+            heatmap_fig.add_scatter(
+                x=incomplete_x,
+                y=incomplete_y,
+                text=["Partial"] * len(incomplete_x),
+                mode="text",
+                textfont={"color": DARK_GREY, "size": 10},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        if future_x:
+            heatmap_fig.add_scatter(
+                x=future_x,
+                y=future_y,
+                text=["Future"] * len(future_x),
+                mode="text",
+                textfont={"color": MID_GREY, "size": 10},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        heatmap_fig.update_yaxes(autorange="reversed")
+        heatmap_fig.update_layout(
+            xaxis={"title": "Months since first observed workflow", "side": "bottom"},
+            yaxis={"title": "Acquisition cohort (original size)"},
+        )
+    else:
+        heatmap_fig = empty_chart("No workflow acquisition cohorts match these filters")
+        heatmap_fig.update_layout(title="Cohort retention heatmap")
+    render_plotly_chart(
+        plot_layout(
+            heatmap_fig,
+            "Cohort retention heatmap",
+            height=max(390, 58 * len(cohort_sizes) + 145),
+        ),
+        key="retention_cohort_heatmap",
+    )
+    st.caption(
+        "Cells show distinct retained users divided by the original filtered cohort "
+        "size. Month 0 is 100% by cohort definition. Partial and Future cells are "
+        "not zero-retention observations; a displayed 0.0% is a complete observed month."
+    )
+
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        cohort_curves = retention["cohort_curves"]
+        if not cohort_curves.empty:
+            curve_fig = go.Figure()
+            palette = [J_AND_J_RED, BLACK, DARK_GREY, MID_GREY]
+            for index, (cohort_label, cohort_data) in enumerate(
+                cohort_curves.groupby("Cohort Label", sort=False)
+            ):
+                curve_fig.add_scatter(
+                    name=cohort_label,
+                    x=cohort_data["Month Offset"],
+                    y=cohort_data["Retention Rate (%)"],
+                    mode="lines+markers",
+                    line={"color": palette[index % len(palette)]},
+                    customdata=cohort_data[["Retained Users", "Cohort Size"]],
+                    hovertemplate=(
+                        "%{fullData.name}<br>Month %{x}"
+                        "<br>Retention: %{y:.1f}%"
+                        "<br>Retained: %{customdata[0]} of %{customdata[1]}"
+                        "<extra></extra>"
+                    ),
+                )
+            curve_fig.update_yaxes(
+                title="Retained users", range=[0, 100], ticksuffix="%"
+            )
+            curve_fig.update_xaxes(title="Months since acquisition")
+            curve_fig.update_layout(
+                legend={"orientation": "h", "y": -0.25}
+            )
+            render_plotly_chart(
+                plot_layout(curve_fig, "Cohort retention curves"),
+                key="retention_cohort_curves",
+            )
+        else:
+            render_plotly_chart(
+                empty_chart("No observed cohort retention curves are available"),
+                key="retention_cohort_curves",
+            )
+
+    def render_category_retention(frame, category, chart_key):
+        rates = pd.to_numeric(frame["Retention Rate (%)"], errors="coerce")
+        if frame.empty or not rates.notna().any():
+            render_plotly_chart(
+                empty_chart(
+                    "Retention is N/A because the comparison month is incomplete "
+                    "or has no previous-month active users"
+                ),
+                key=chart_key,
+            )
+            return
+        chart_data = frame.copy()
+        chart_data["Retention Rate (%)"] = rates
+        chart_data["Category Label"] = chart_data.apply(
+            lambda row: (
+                f"{row[category]} (n={int(row['Previous-Month Active Users'])})"
+                + (" *" if row["Previous-Month Active Users"] < 10 else "")
+            ),
+            axis=1,
+        )
+        chart_fig = px.bar(
+            chart_data,
+            x="Retention Rate (%)",
+            y="Category Label",
+            orientation="h",
+            text="Retention Rate (%)",
+            hover_data={
+                "Registered Users": True,
+                "Previous-Month Active Users": True,
+                "Retained Users": True,
+                "Retention Rate (%)": ":.1f",
+            },
+            color_discrete_sequence=[J_AND_J_RED],
+        )
+        chart_fig.update_traces(
+            texttemplate="%{text:.1f}%",
+            textposition="outside",
+            cliponaxis=False,
+        )
+        chart_fig.update_xaxes(
+            title="Monthly retention rate",
+            range=[0, 100],
+            ticksuffix="%",
+            gridcolor=BORDER_GREY,
+        )
+        chart_fig.update_yaxes(showgrid=False)
+        render_plotly_chart(
+            plot_layout(chart_fig, f"Retention by {category.lower()}", height=440),
+            key=chart_key,
+        )
+
+    with chart_right:
+        render_category_retention(
+            retention["retention_by_department"],
+            "Department",
+            "retention_by_department",
+        )
+
+    st.caption(
+        "Category charts show the reference-month retention rate and registered-user "
+        "population. Labels show previous-month active sample size; * marks fewer than "
+        "10 previous-month active users and should be interpreted cautiously."
+    )
+    render_category_retention(
+        retention["retention_by_therapeutic_area"],
+        "Therapeutic Area",
+        "retention_by_therapeutic_area",
+    )
+
+    time_to_success = retention["time_to_success"]
+    if not time_to_success.empty:
+        time_fig = px.histogram(
+            time_to_success,
+            x="Days to First Successful Workflow",
+            nbins=15,
+            color_discrete_sequence=[J_AND_J_RED],
+        )
+        time_fig.update_xaxes(title="Calendar days from registration to first success")
+        time_fig.update_yaxes(title="Users", rangemode="tozero")
+        median = summary["median_days_to_first_success"]
+        if median is not None:
+            time_fig.add_vline(
+                x=median,
+                line_color=BLACK,
+                line_dash="dash",
+            )
+        time_fig.update_layout(
+            bargap=0.08,
+            annotations=[
+                {
+                    "text": f"n = {len(time_to_success):,}",
+                    "xref": "paper",
+                    "yref": "paper",
+                    "x": 1,
+                    "y": 1.12,
+                    "showarrow": False,
+                    "xanchor": "right",
+                }
+            ],
+        )
+        st.caption(
+            f"Dashed line marks the median among {len(time_to_success):,} users "
+            f"({median:.1f} days)."
+        )
+    else:
+        time_fig = empty_chart(
+            "No registration-to-success durations are available for this reference month"
+        )
+    render_plotly_chart(
+        plot_layout(time_fig, "Time from registration to first successful workflow"),
+        key="retention_time_to_success",
+    )
+
+    st.markdown(
+        '<div class="section-title">Calculated business observations</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "These deterministic rule-based observations describe the data only. They do "
+        "not establish causes or predict outcomes."
+    )
+    st.caption(
+        "Cohort comparisons use the largest common observed age, exclude the partial "
+        "first cohort, and require at least 10 users per cohort. Department "
+        "opportunities require at least 10 registered users, adoption at or above the "
+        "department median, and repeat usage below the selected population rate."
+    )
+    for insight in retention["insights"]:
+        with st.container(border=True):
+            st.markdown(f"**{insight['title']}**")
+            st.write(insight["text"])
+
+    with st.expander(
+        "User lifecycle details and CSV export",
+        expanded=False,
+        key="retention_lifecycle_expander",
+    ):
+        lifecycle = retention["lifecycle"]
+        st.caption(
+            "The table is filtered by department and therapeutic area using the user "
+            "master, and includes users registered by the selected end date. Activity "
+            "totals use all observed workflow history through that end date, not just "
+            "the selected period. Agent and status filters do not affect this table."
+        )
+        st.dataframe(
+            lifecycle,
+            width="stretch",
+            hide_index=True,
+            alt="Filtered synthetic user lifecycle dates, activity counts, and classifications",
+        )
+        st.download_button(
+            "Download filtered lifecycle CSV",
+            data=lifecycle.to_csv(index=False).encode("utf-8-sig"),
+            file_name="user_lifecycle_retention.csv",
+            mime="text/csv",
+            width="stretch",
+            key="retention_lifecycle_download",
+        )
+
+
+tab_overview, tab_adoption, tab_retention, tab_performance, tab_value = st.tabs(
     [
         "Executive Overview",
         "Adoption & Usage",
+        "Retention & Cohorts",
         "Performance & Reliability",
         "Cost & Business Value",
-    ]
+    ],
+    key="dashboard_tabs_v43",
 )
 
 with tab_overview:
@@ -660,6 +1241,386 @@ with tab_overview:
         render_empty_or_chart(build_status_chart(), key="overview_execution_status")
 
 with tab_adoption:
+    adoption_start = date_range[0] if isinstance(date_range, tuple) and date_range else minimum_date
+    adoption_end = (
+        date_range[1]
+        if isinstance(date_range, tuple) and len(date_range) == 2
+        else adoption_start
+        if isinstance(date_range, tuple) and len(date_range) == 1
+        else maximum_date
+    )
+    adoption = calculate_adoption_analytics(
+        adoption_data,
+        adoption_start,
+        adoption_end,
+        departments=departments,
+        therapeutic_areas=therapeutic_areas,
+    )
+    adoption_summary = adoption["summary"]
+
+    average_period_executions = adoption_summary[
+        "average_executions_per_workflow_user"
+    ]
+    adoption_kpis = [
+        (
+            "Total registered users",
+            format_count(adoption_summary["registered_users"]),
+            "Users registered on or before the selected end date, within the department and therapeutic-area filters.",
+        ),
+        (
+            "Unique logged-in users",
+            format_count(adoption_summary["logged_in_users"]),
+            "Distinct registered users with at least one login on or before the selected end date.",
+        ),
+        (
+            "Unique workflow users",
+            format_count(adoption_summary["workflow_users"]),
+            "Distinct registered users with at least one workflow execution on or before the selected end date, regardless of execution status or agent filter.",
+        ),
+        (
+            "Users with successful executions",
+            format_count(adoption_summary["successful_workflow_users"]),
+            "Distinct registered users with at least one successful workflow execution on or before the selected end date.",
+        ),
+        (
+            "Login penetration",
+            format_percentage(adoption_summary["login_penetration_pct"]),
+            "Unique logged-in users divided by registered users as of the selected end date.",
+        ),
+        (
+            "Workflow adoption",
+            format_percentage(adoption_summary["workflow_adoption_pct"]),
+            "Unique workflow users divided by registered users as of the selected end date.",
+        ),
+        (
+            "Login-to-execution conversion",
+            format_percentage(
+                adoption_summary["login_to_execution_conversion_pct"]
+            ),
+            "Logged-in users who have executed a workflow divided by all logged-in users, both measured through the selected end date.",
+        ),
+        (
+            "Average executions per workflow user (period)",
+            (
+                f"{average_period_executions:,.2f}"
+                if average_period_executions is not None
+                else "N/A"
+            ),
+            "Workflow execution records during the selected reporting period divided by distinct workflow users during that period.",
+        ),
+    ]
+    for metric_start in range(0, len(adoption_kpis), 4):
+        metric_row = adoption_kpis[metric_start : metric_start + 4]
+        for column, (label, value, help_text) in zip(st.columns(4), metric_row):
+            with column:
+                st.metric(label, value, help=help_text)
+
+    st.caption(
+        "Adoption counts are cumulative through the selected end date; the average "
+        "execution and engagement trends use activity within the selected period. "
+        "Department and therapeutic-area filters apply. Execution-status and AI-agent "
+        "filters do not reduce registered-user or adoption counts."
+    )
+
+    st.markdown(
+        '<div class="section-title">Adoption funnel</div>',
+        unsafe_allow_html=True,
+    )
+    funnel_data = adoption["funnel"]
+    funnel_notes = []
+    for index, row in funnel_data.iterrows():
+        if index == 0:
+            drop_off = row["Drop-off to next stage"]
+            funnel_notes.append(
+                f"Baseline cohort; {int(drop_off):,} drop-off next"
+                if pd.notna(drop_off)
+                else "Baseline cohort"
+            )
+        else:
+            conversion = row["Conversion from previous (%)"]
+            drop_off = row["Drop-off to next stage"]
+            note = (
+                f"{conversion:.1f}% from previous stage"
+                if pd.notna(conversion)
+                else "No users in previous stage"
+            )
+            if pd.notna(drop_off):
+                note += f"; {int(drop_off):,} drop-off next"
+            funnel_notes.append(note)
+    funnel_customdata = funnel_data[
+        ["Conversion from previous (%)", "Drop-off to next stage"]
+    ].to_numpy()
+    funnel_fig = go.Figure(
+        go.Funnel(
+            y=funnel_data["Stage"],
+            x=funnel_data["Users"],
+            text=funnel_notes,
+            texttemplate="%{x:,}<br>%{text}",
+            textposition="inside",
+            customdata=funnel_customdata,
+            marker={
+                "color": [
+                    J_AND_J_RED,
+                    DARK_GREY,
+                    MID_GREY,
+                    BLACK,
+                ]
+            },
+            hovertemplate=(
+                "<b>%{y}</b><br>Users: %{x:,}"
+                "<br>Conversion from previous: %{customdata[0]:.1f}%"
+                "<br>Drop-off to next: %{customdata[1]:,.0f}"
+                "<extra></extra>"
+            ),
+        )
+    )
+    funnel_fig.update_layout(showlegend=False)
+    render_plotly_chart(
+        plot_layout(
+            funnel_fig,
+            "Registered users to successful workflow users",
+            height=440,
+        ),
+        key="adoption_v42_funnel",
+    )
+
+    st.markdown(
+        '<div class="section-title">Engagement as of selected end date</div>',
+        unsafe_allow_html=True,
+    )
+    engagement_kpis = [
+        (
+            "DAU",
+            format_count(adoption_summary["dau"]),
+            "Distinct workflow users active on the selected end date.",
+        ),
+        (
+            "WAU",
+            format_count(adoption_summary["wau"]),
+            "Distinct workflow users active during the inclusive seven-day window ending on the selected end date.",
+        ),
+        (
+            "MAU",
+            format_count(adoption_summary["mau"]),
+            "Distinct workflow users active during the inclusive 30-day window ending on the selected end date.",
+        ),
+        (
+            "DAU / MAU",
+            format_percentage(adoption_summary["dau_mau_pct"]),
+            "DAU divided by MAU; a simple measure of how often monthly active users return.",
+        ),
+        (
+            "WAU / MAU",
+            format_percentage(adoption_summary["wau_mau_pct"]),
+            "WAU divided by MAU, using the same selected end date.",
+        ),
+    ]
+    for column, (label, value, help_text) in zip(st.columns(5), engagement_kpis):
+        with column:
+            st.metric(label, value, help=help_text)
+
+    registration_growth = adoption["registration_growth"]
+    registration_fig = go.Figure()
+    registration_fig.add_bar(
+        name="New registrations",
+        x=registration_growth["Month"],
+        y=registration_growth["New Registrations"],
+        marker_color=J_AND_J_RED,
+    )
+    registration_fig.add_scatter(
+        name="Cumulative registered users",
+        x=registration_growth["Month"],
+        y=registration_growth["Cumulative Registered Users"],
+        yaxis="y2",
+        mode="lines+markers",
+        line={"color": BLACK},
+    )
+    registration_fig.update_layout(
+        yaxis={"title": "New registrations", "gridcolor": BORDER_GREY},
+        yaxis2={
+            "title": "Cumulative registered users",
+            "overlaying": "y",
+            "side": "right",
+            "showgrid": False,
+        },
+        legend={"orientation": "h", "y": -0.2},
+    )
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        render_plotly_chart(
+            plot_layout(registration_fig, "Monthly registration growth"),
+            key="adoption_v42_registration_growth",
+        )
+    with chart_right:
+        monthly_activity = adoption["monthly_activity"]
+        monthly_activity_fig = go.Figure()
+        monthly_activity_fig.add_scatter(
+            name="Login users",
+            x=monthly_activity["Month"],
+            y=monthly_activity["Login Users"],
+            mode="lines+markers",
+            line={"color": J_AND_J_RED},
+        )
+        monthly_activity_fig.add_scatter(
+            name="Workflow users",
+            x=monthly_activity["Month"],
+            y=monthly_activity["Workflow Users"],
+            mode="lines+markers",
+            line={"color": BLACK},
+        )
+        monthly_activity_fig.update_yaxes(
+            title="Distinct users", gridcolor=BORDER_GREY, rangemode="tozero"
+        )
+        monthly_activity_fig.update_layout(
+            legend={"orientation": "h", "y": -0.2}
+        )
+        render_plotly_chart(
+            plot_layout(
+                monthly_activity_fig,
+                "Monthly login users versus workflow users",
+            ),
+            key="adoption_v42_monthly_users",
+        )
+
+    engagement = adoption["engagement"]
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        dau_fig = px.line(
+            engagement,
+            x="Date",
+            y="DAU",
+            markers=True,
+            color_discrete_sequence=[J_AND_J_RED],
+        )
+        dau_fig.update_xaxes(gridcolor=BORDER_GREY)
+        dau_fig.update_yaxes(title="Distinct workflow users", rangemode="tozero")
+        render_plotly_chart(
+            plot_layout(dau_fig, "Daily active workflow users"),
+            key="adoption_v42_dau_trend",
+        )
+    with chart_right:
+        rolling_fig = go.Figure()
+        rolling_fig.add_scatter(
+            name="WAU (7-day window)",
+            x=engagement["Date"],
+            y=engagement["WAU"],
+            mode="lines",
+            line={"color": J_AND_J_RED},
+        )
+        rolling_fig.add_scatter(
+            name="MAU (30-day window)",
+            x=engagement["Date"],
+            y=engagement["MAU"],
+            mode="lines",
+            line={"color": BLACK},
+        )
+        rolling_fig.update_yaxes(
+            title="Distinct workflow users", gridcolor=BORDER_GREY, rangemode="tozero"
+        )
+        rolling_fig.update_layout(
+            legend={"orientation": "h", "y": -0.2}
+        )
+        render_plotly_chart(
+            plot_layout(rolling_fig, "Rolling weekly and monthly active users"),
+            key="adoption_v42_rolling_active_users",
+        )
+
+    for category, data_key, chart_key, title in (
+        (
+            "Department",
+            "department_adoption",
+            "adoption_v42_department_adoption",
+            "Adoption percentage by department",
+        ),
+        (
+            "Therapeutic Area",
+            "therapeutic_area_adoption",
+            "adoption_v42_therapeutic_area_adoption",
+            "Adoption percentage by therapeutic area",
+        ),
+    ):
+        category_data = adoption[data_key].melt(
+            id_vars=[category, "Registered Users"],
+            value_vars=["Login Penetration (%)", "Workflow Adoption (%)"],
+            var_name="Measure",
+            value_name="Adoption (%)",
+        )
+        category_fig = px.bar(
+            category_data,
+            x="Adoption (%)",
+            y=category,
+            color="Measure",
+            barmode="group",
+            orientation="h",
+            color_discrete_map={
+                "Login Penetration (%)": J_AND_J_RED,
+                "Workflow Adoption (%)": BLACK,
+            },
+            hover_data={"Registered Users": True, "Adoption (%)": ":.1f"},
+        )
+        category_fig.update_xaxes(
+            title="Registered users adopted (%)",
+            range=[0, 100],
+            gridcolor=BORDER_GREY,
+        )
+        category_fig.update_yaxes(showgrid=False)
+        render_plotly_chart(
+            plot_layout(category_fig, title, height=440),
+            key=chart_key,
+        )
+
+    frequency_fig = px.bar(
+        adoption["engagement_frequency"],
+        x="Frequency",
+        y="Users",
+        text="Users",
+        color_discrete_sequence=[J_AND_J_RED],
+    )
+    frequency_fig.update_traces(textposition="outside", cliponaxis=False)
+    frequency_fig.update_yaxes(title="Registered users", rangemode="tozero")
+    render_plotly_chart(
+        plot_layout(
+            frequency_fig,
+            "Workflow engagement frequency during the selected period",
+        ),
+        key="adoption_v42_engagement_frequency",
+    )
+
+    with st.expander("Identify adoption opportunities", expanded=False):
+        opportunity_tabs = st.tabs(
+            [
+                f"Never logged in ({len(adoption['never_logged_in'])})",
+                f"Logged in, no workflow ({len(adoption['logged_in_no_workflow'])})",
+                f"Only unsuccessful workflows ({len(adoption['unsuccessful_only'])})",
+            ],
+            key="adoption_opportunity_tabs",
+        )
+        with opportunity_tabs[0]:
+            st.dataframe(
+                adoption["never_logged_in"],
+                width="stretch",
+                hide_index=True,
+                alt="Registered users with no login on or before the selected end date",
+            )
+        with opportunity_tabs[1]:
+            st.dataframe(
+                adoption["logged_in_no_workflow"],
+                width="stretch",
+                hide_index=True,
+                alt="Users who logged in but have no workflow execution by the selected end date",
+            )
+        with opportunity_tabs[2]:
+            st.dataframe(
+                adoption["unsuccessful_only"],
+                width="stretch",
+                hide_index=True,
+                alt="Users whose workflow attempts were all unsuccessful by the selected end date",
+            )
+
+    st.markdown(
+        '<div class="section-title">Workflow usage charts</div>',
+        unsafe_allow_html=True,
+    )
     chart_left, chart_right = st.columns(2)
     with chart_left:
         render_empty_or_chart(build_monthly_chart(), key="adoption_monthly_executions")
@@ -728,6 +1689,9 @@ with tab_adoption:
                 width="stretch",
                 key="adoption_top_users",
             )
+
+with tab_retention:
+    render_retention_dashboard(retention_analysis)
 
 with tab_performance:
     chart_left, chart_right = st.columns(2)
