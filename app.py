@@ -6,6 +6,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from chat_interface import render_ask_ai_interface
+from business_value_metrics import (
+    SCENARIO_PRESETS,
+    calculate_business_value_scenario,
+    net_saved_minutes,
+    safe_divide,
+)
+from insight_ui import render_ai_executive_insights
+from leadership_reporting_ui import render_leadership_reports
 from adoption_metrics import (
     AdoptionData,
     calculate_adoption_analytics,
@@ -227,26 +236,6 @@ def load_retention_analytics(
     )
 
 
-def safe_divide(numerator: float, denominator: float):
-    if denominator is None or denominator == 0:
-        return None
-    return numerator / denominator
-
-
-def net_saved_minutes(
-    successful_executions: pd.DataFrame,
-    additional_review_percent: float = 0,
-) -> pd.Series:
-    adjusted_review = (
-        successful_executions["Human Review Time in Minutes"].fillna(0)
-        * (1 + additional_review_percent / 100)
-    )
-    return (
-        successful_executions["Estimated Manual Effort in Minutes"].fillna(0)
-        - adjusted_review
-    ).clip(lower=0)
-
-
 def format_count(value) -> str:
     return f"{value:,}" if value is not None else "N/A"
 
@@ -341,31 +330,6 @@ def reset_filters():
     st.session_state["therapeutic_areas"] = []
     st.session_state["agent_names"] = []
     st.session_state["execution_statuses"] = []
-
-
-SCENARIO_PRESETS = {
-    "Conservative": {
-        "scenario_hourly_cost": 75,
-        "scenario_realization": 25,
-        "scenario_extra_review": 50,
-        "scenario_ai_cost_multiplier": 1.5,
-        "scenario_platform_cost": 50000,
-    },
-    "Base Case": {
-        "scenario_hourly_cost": 100,
-        "scenario_realization": 50,
-        "scenario_extra_review": 0,
-        "scenario_ai_cost_multiplier": 1.0,
-        "scenario_platform_cost": 50000,
-    },
-    "Optimistic": {
-        "scenario_hourly_cost": 150,
-        "scenario_realization": 80,
-        "scenario_extra_review": 0,
-        "scenario_ai_cost_multiplier": 0.75,
-        "scenario_platform_cost": 50000,
-    },
-}
 
 
 def apply_scenario_preset():
@@ -1211,13 +1175,25 @@ def render_retention_dashboard(retention):
         )
 
 
-tab_overview, tab_adoption, tab_retention, tab_performance, tab_value = st.tabs(
+(
+    tab_overview,
+    tab_adoption,
+    tab_retention,
+    tab_performance,
+    tab_value,
+    tab_ai_insights,
+    tab_ask_ai,
+    tab_leadership_reports,
+) = st.tabs(
     [
         "Executive Overview",
         "Adoption & Usage",
         "Retention & Cohorts",
         "Performance & Reliability",
         "Cost & Business Value",
+        "AI Executive Insights",
+        "Ask AI",
+        "Leadership Reports",
     ],
     key="dashboard_tabs_v43",
 )
@@ -1908,42 +1884,24 @@ with tab_value:
         unsafe_allow_html=True,
     )
 
-    if row_count:
-        scenario_net_hours = net_saved_minutes(
-            successful, scenario_extra_review
-        ).sum() / 60
-        scenario_gross_value = scenario_net_hours * scenario_hourly_cost
-        scenario_realized_value = scenario_gross_value * scenario_realization / 100
-        scenario_adjusted_ai_cost = total_cost * scenario_ai_cost_multiplier
-        scenario_total_modeled_cost = (
-            scenario_adjusted_ai_cost + scenario_platform_cost
-        )
-        scenario_net_business_value = (
-            scenario_realized_value - scenario_total_modeled_cost
-        )
-        scenario_roi_ratio = safe_divide(
-            scenario_net_business_value,
-            scenario_total_modeled_cost,
-        )
-        scenario_roi = (
-            scenario_roi_ratio * 100 if scenario_roi_ratio is not None else None
-        )
-        break_even_denominator = (
-            scenario_hourly_cost * scenario_realization / 100
-        )
-        scenario_break_even_hours = safe_divide(
-            scenario_total_modeled_cost,
-            break_even_denominator,
-        )
-    else:
-        scenario_net_hours = None
-        scenario_gross_value = None
-        scenario_realized_value = None
-        scenario_adjusted_ai_cost = None
-        scenario_total_modeled_cost = None
-        scenario_net_business_value = None
-        scenario_roi = None
-        scenario_break_even_hours = None
+    scenario = calculate_business_value_scenario(
+        successful_executions=successful,
+        total_ai_cost=total_cost,
+        row_count=row_count,
+        hourly_cost=scenario_hourly_cost,
+        realization_percent=scenario_realization,
+        additional_review_percent=scenario_extra_review,
+        ai_cost_multiplier=scenario_ai_cost_multiplier,
+        platform_cost=scenario_platform_cost,
+    )
+    scenario_net_hours = scenario["net_hours_saved"]
+    scenario_gross_value = scenario["gross_productivity_value_usd"]
+    scenario_realized_value = scenario["realized_productivity_value_usd"]
+    scenario_adjusted_ai_cost = scenario["adjusted_ai_cost_usd"]
+    scenario_total_modeled_cost = scenario["total_modeled_cost_usd"]
+    scenario_net_business_value = scenario["net_business_value_usd"]
+    scenario_roi = scenario["roi_percent"]
+    scenario_break_even_hours = scenario["break_even_hours"]
 
     with st.grid(4, min_column_width=190, gap="small"):
         st.metric(
@@ -2304,6 +2262,69 @@ with tab_value:
                 width="stretch",
                 key="value_execution_cost_distribution",
             )
+
+with tab_ai_insights:
+    if isinstance(date_range, tuple) and len(date_range) == 2:
+        insights_start_date, insights_end_date = date_range
+    elif isinstance(date_range, tuple) and len(date_range) == 1:
+        insights_start_date = insights_end_date = date_range[0]
+    else:
+        insights_start_date, insights_end_date = minimum_date, maximum_date
+
+    render_ai_executive_insights(
+        filters={
+            "start_date": insights_start_date,
+            "end_date": insights_end_date,
+            "departments": departments,
+            "therapeutic_areas": therapeutic_areas,
+            "agents": agent_names,
+            "execution_statuses": execution_statuses,
+        },
+        scenario_assumptions={
+            "hourly_cost_usd": scenario_hourly_cost,
+            "productivity_realization_percent": scenario_realization,
+            "additional_review_percent": scenario_extra_review,
+            "ai_cost_multiplier": scenario_ai_cost_multiplier,
+            "platform_cost_usd": scenario_platform_cost,
+        },
+    )
+
+with tab_ask_ai:
+    if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+        ask_ai_start_date, ask_ai_end_date = date_range
+    elif isinstance(date_range, (tuple, list)) and len(date_range) == 1:
+        ask_ai_start_date = ask_ai_end_date = date_range[0]
+    else:
+        ask_ai_start_date, ask_ai_end_date = minimum_date, maximum_date
+
+    render_ask_ai_interface(
+        dashboard_filters={
+            "start_date": ask_ai_start_date,
+            "end_date": ask_ai_end_date,
+            "departments": departments,
+            "therapeutic_areas": therapeutic_areas,
+            "agents": agent_names,
+            "execution_statuses": execution_statuses,
+        }
+    )
+
+with tab_leadership_reports:
+    render_leadership_reports(
+        filters={
+            "departments": departments,
+            "therapeutic_areas": therapeutic_areas,
+            "agents": agent_names,
+            "execution_statuses": execution_statuses,
+        },
+        scenario_assumptions={
+            "hourly_cost_usd": scenario_hourly_cost,
+            "productivity_realization_percent": scenario_realization,
+            "additional_review_percent": scenario_extra_review,
+            "ai_cost_multiplier": scenario_ai_cost_multiplier,
+            "platform_cost_usd": scenario_platform_cost,
+        },
+        data_dir=Path(__file__).resolve().parent,
+    )
 
 
 st.markdown('<div class="section-title">Detailed Data</div>', unsafe_allow_html=True)

@@ -1,3 +1,6 @@
 streamlit
 pandas
 plotly
+openai
+pydantic>=2
+python-docx>=1.1
